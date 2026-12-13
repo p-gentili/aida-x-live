@@ -201,8 +201,7 @@ class Picker(Gtk.ApplicationWindow):
         entry = Gtk.Entry(text=prefill, activates_default=True)
 
         def valid(*_):
-            name = entry.get_text().strip()
-            ok.set_sensitive(bool(name) and "/" not in name)
+            ok.set_sensitive(self.valid_name(entry.get_text().strip()))
         entry.connect("changed", valid)
         valid()
         area = d.get_content_area()
@@ -215,7 +214,13 @@ class Picker(Gtk.ApplicationWindow):
         r = d.run()
         name = entry.get_text().strip()
         d.destroy()
-        return name if r == Gtk.ResponseType.OK and name and "/" not in name else None
+        return name if r == Gtk.ResponseType.OK and self.valid_name(name) else None
+
+    @staticmethod
+    def valid_name(name):
+        """Not empty, not a path, and not something the daemon's "save" would
+        read as a flag ("-f NAME", "NAME --from SRC")."""
+        return bool(name) and "/" not in name and not name.startswith("-") and " --from " not in name
 
     def on_save(self, _button):
         current = self.selected()

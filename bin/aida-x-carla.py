@@ -171,12 +171,24 @@ def save(rest):
     if " --from " in rest:
         rest, src = rest.rsplit(" --from ", 1)
         src = src.strip()
-    path = preset_path(rest.strip())
+    name = rest.strip()
+    if name.startswith("-"):  # "save -f -f x" or a typo'd flag: never a name
+        return "error: a preset name can't start with -"
+    path = preset_path(name)
     if os.path.exists(path) and not force:
         return "error: exists"
-    if not host.save_plugin_state(PID, path):
-        return "error: " + host.get_last_error()
-    absolutize_state(path)
+    # Write next to the target and swap it in only once it's complete, so a
+    # failed save never leaves a broken file in place of a good preset.
+    fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=os.path.dirname(path))
+    os.close(fd)
+    try:
+        if not host.save_plugin_state(PID, tmp):
+            return "error: " + host.get_last_error()
+        absolutize_state(tmp)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     if src and os.path.isfile(guitar_path(src)):
         shutil.copyfile(guitar_path(src), path[:-len(".carxs")] + ".guitar.json")
     return f"saved {path}"
