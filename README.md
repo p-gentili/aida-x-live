@@ -83,6 +83,9 @@ aida-x-ctl custom               # plugin custom data (model / cab state)
 aida-x-ctl load json    "$AIDA_MODELS/AMP Orange Dirty.json"        # amp model
 aida-x-ctl load cabinet "$AIDA_MODELS/cabs/UK V30 4x12 SM57.wav"    # cab IR
 aida-x-ctl save r-u-mine        # model + cab + all knobs -> preset
+aida-x-ctl save -f r-u-mine     # overwrite (plain save refuses: "error: exists")
+aida-x-ctl save r-u-mine-2 --from r-u-mine   # new preset, copying the guitar settings
+aida-x-ctl delete r-u-mine-2    # remove the preset and its guitar settings
 aida-x-ctl recall r-u-mine
 aida-x-ctl presets
 aida-x-ctl quit
