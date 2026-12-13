@@ -94,7 +94,11 @@ aida-x-ctl quit
 
 The window `aida-x-live` opens is `aida-x-presets` (also "AIDA-X Presets" in
 the app grid). It's a small GTK 3 window with a dropdown of presets; choosing one
-recalls it. The refresh button picks up newly saved presets (and attaches the
+recalls it. Next to the dropdown are Save, Delete and Clear. Save stores the
+current sound: with a preset selected it asks whether to overwrite it or save a
+copy under a new name (the copy keeps the guitar settings). Delete asks before
+removing the selected preset. Clear resets the amp to your `default` preset and
+deselects. The refresh button picks up newly saved presets (and attaches the
 plugin UI if the daemon started after the window). Under the dropdown it shows
 the settings to use on the guitar (pickup, volume, tone and a tip). AIDA-X's
 own UI sits above all that. The guitar settings come from `<preset>.guitar.json` next

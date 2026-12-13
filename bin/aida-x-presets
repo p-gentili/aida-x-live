@@ -4,7 +4,9 @@
 """The aida-x-live window: AIDA-X's own UI on top, preset picker below.
 
 Choosing a preset recalls it and shows the guitar-side settings for it
-(pickup, volume, tone, tip). AIDA-X's UI is embedded with the daemon's
+(pickup, volume, tone, tip). Save stores the current sound (overwrite, or save
+as a copy), Delete removes the selected preset after asking, and Clear resets
+the amp to the "default" preset. AIDA-X's UI is embedded with the daemon's
 "embed XID PID" command. That UI is X11-only, so this window runs on X11
 (XWayland under a Wayland session) with GTK 3; GTK 4 can't host it.
 
@@ -47,6 +49,7 @@ class Picker(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="AIDA-X")
         self.embedded = False
+        self.names = []  # presets in the dropdown, placeholder excluded
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -56,11 +59,19 @@ class Picker(Gtk.ApplicationWindow):
         row = Gtk.Box(spacing=8)
         self.combo = Gtk.ComboBoxText(hexpand=True)
         self.handler = self.combo.connect("changed", self.on_selected)
-        refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
-        refresh.set_tooltip_text("Reload preset list")
-        refresh.connect("clicked", lambda *_: self.reload())
         row.pack_start(self.combo, True, True, 0)
-        row.pack_start(refresh, False, False, 0)
+        buttons = {}
+        for key, icon, tip, cb in (
+                ("save", "document-save-symbolic", "Save the current sound", self.on_save),
+                ("delete", "user-trash-symbolic", "Delete this preset", self.on_delete),
+                ("clear", "edit-clear-all-symbolic", "Reset the amp to the default preset", self.on_clear),
+                ("refresh", "view-refresh-symbolic", "Reload preset list", lambda *_: self.reload())):
+            b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            b.set_tooltip_text(tip)
+            b.connect("clicked", cb)
+            row.pack_start(b, False, False, 0)
+            buttons[key] = b
+        self.delete_btn = buttons["delete"]
 
         self.status = Gtk.Label(xalign=0)
         self.status.get_style_context().add_class("dim-label")
@@ -100,17 +111,20 @@ class Picker(Gtk.ApplicationWindow):
         self.show_all()
         self.reload()
 
-    def reload(self):
+    def reload(self, select=None):
+        """Refill the list; make `select` active (no recall), else the placeholder."""
         try:
             names = [n for n in ctl("presets").splitlines() if n and n != "(none)"]
             msg, running = f"{len(names)} presets", True
         except OSError:
             names, msg, running = [], "aida-x-live isn't running", False
+        self.names = names
         with self.combo.handler_block(self.handler):
             self.combo.remove_all()
             for n in (PLACEHOLDER, *names):
                 self.combo.append_text(n)
-            self.combo.set_active(0)
+            self.combo.set_active(names.index(select) + 1 if select in names else 0)
+        self.delete_btn.set_sensitive(self.combo.get_active() > 0)
         self.status.set_text(msg)
         if running and not self.embedded:
             self.embed()
@@ -150,7 +164,119 @@ class Picker(Gtk.ApplicationWindow):
             self.embedded = False
         return False  # let the window close
 
+    def selected(self):
+        return self.combo.get_active_text() if self.combo.get_active() > 0 else None
+
+    def send(self, cmd):
+        """ctl() that turns a dead daemon into an "error:" reply."""
+        try:
+            return ctl(cmd)
+        except OSError as e:
+            return f"error: {e}"
+
+    def confirm(self, text, secondary, ok_label, destructive=False, extra=None):
+        """Modal question. Returns the response id: OK, CANCEL, or extra's id."""
+        d = Gtk.MessageDialog(transient_for=self, modal=True,
+                              message_type=Gtk.MessageType.QUESTION, text=text,
+                              secondary_text=secondary)
+        d.add_button("_Cancel", Gtk.ResponseType.CANCEL)
+        if extra:
+            d.add_button(*extra)
+        ok = d.add_button(ok_label, Gtk.ResponseType.OK)
+        if destructive:
+            ok.get_style_context().add_class("destructive-action")
+            d.set_default_response(Gtk.ResponseType.CANCEL)
+        else:
+            d.set_default_response(Gtk.ResponseType.OK)
+        r = d.run()
+        d.destroy()
+        return r
+
+    def ask_name(self, prefill=""):
+        """Name dialog. Returns the stripped name, or None if cancelled."""
+        d = Gtk.Dialog(title="Save preset", transient_for=self, modal=True)
+        d.add_button("_Cancel", Gtk.ResponseType.CANCEL)
+        ok = d.add_button("_Save", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        entry = Gtk.Entry(text=prefill, activates_default=True)
+
+        def valid(*_):
+            name = entry.get_text().strip()
+            ok.set_sensitive(bool(name) and "/" not in name)
+        entry.connect("changed", valid)
+        valid()
+        area = d.get_content_area()
+        area.set_spacing(6)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(area, f"set_margin_{side}")(12)
+        area.add(Gtk.Label(label="Preset name", xalign=0))
+        area.add(entry)
+        d.show_all()
+        r = d.run()
+        name = entry.get_text().strip()
+        d.destroy()
+        return name if r == Gtk.ResponseType.OK and name and "/" not in name else None
+
+    def on_save(self, _button):
+        current = self.selected()
+        if current:
+            r = self.confirm(f"Save changes to “{current}”?", None, "_Overwrite",
+                             extra=("Save as _copy…", 1))
+            if r == Gtk.ResponseType.OK:
+                return self.save_as(current, force=True)
+            if r != 1:
+                return
+            n = 2
+            while f"{current}-{n}" in self.names:
+                n += 1
+            name = self.ask_name(f"{current}-{n}")
+        else:
+            name = self.ask_name()
+        if name:
+            self.save_as(name, src=current)
+
+    def save_as(self, name, src=None, force=False):
+        tail = f" --from {src}" if src and src != name else ""
+        reply = self.send(f"save {'-f ' if force else ''}{name}{tail}")
+        if reply == "error: exists":
+            if self.confirm(f"“{name}” already exists. Overwrite it?", None, "_Overwrite",
+                            destructive=True) != Gtk.ResponseType.OK:
+                return
+            reply = self.send(f"save -f {name}{tail}")
+        if reply.startswith("error:"):
+            self.status.set_text(reply)
+            return
+        self.reload(select=name)
+        self.show_guitar(name)
+        self.status.set_text(f"saved {name}")
+
+    def on_delete(self, _button):
+        name = self.selected()
+        if not name or self.confirm(f"Delete preset “{name}”?", "This can't be undone.",
+                                    "_Delete", destructive=True) != Gtk.ResponseType.OK:
+            return
+        reply = self.send(f"delete {name}")
+        if reply.startswith("error:"):
+            self.status.set_text(reply)
+            return
+        self.reload()
+        self.frame.hide()
+        self.status.set_text(reply)
+
+    def on_clear(self, _button):
+        if self.confirm("Reset the amp to defaults?", "Unsaved changes will be lost.",
+                        "_Reset", destructive=True) != Gtk.ResponseType.OK:
+            return
+        reply = self.send("reset")
+        if reply.startswith("error:"):
+            self.status.set_text(reply)
+            return
+        self.reload()
+        self.frame.hide()
+        self.status.set_text(reply)
+
     def on_selected(self, combo):
+        self.delete_btn.set_sensitive(combo.get_active() > 0)
         if combo.get_active() <= 0:
             return
         name = combo.get_active_text()
