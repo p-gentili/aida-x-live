@@ -22,7 +22,9 @@ Commands (one per line, reply ends with a line "."):
                        save, and copy SRC's guitar settings to NEW
   delete NAME          remove a preset and its guitar settings
   recall NAME          load a preset
-  presets              list presets
+  reset                recall the preset named "default" (your clean slate);
+                       without one, only put the knobs back to their defaults
+  presets              list presets (except "default")
   quit                 stop
 Client:  aida-x-ctl set BASS 3
 Startup flags: --headless, --no-ui, --preset NAME, --model FILE, --cab FILE
@@ -47,6 +49,7 @@ PID = 0
 PATCH_PREFIX = URI + "#"
 STATE_DIR = os.path.dirname(SOCK)
 PRESET_DIR = os.path.join(STATE_DIR, "presets")
+DEFAULT_PRESET = "default"  # what "reset" recalls; hidden from "presets"
 os.makedirs(PRESET_DIR, exist_ok=True)
 os.chdir(STATE_DIR)  # Carla writes a "<client>.tmp" dir of path symlinks into the CWD
 
@@ -299,8 +302,18 @@ def handle(line):
     if c == "recall":
         recall(line.split(None, 1)[1])
         return "ok"
+    if c == "reset":
+        if os.path.isfile(preset_path(DEFAULT_PRESET)):
+            recall(DEFAULT_PRESET)
+            return "reset to the default preset"
+        # AIDA-X's startup model/cab are built in, so there's no file to
+        # restore them from (a saved state stores "default" and restoring it
+        # fails). Without a "default" preset, only the knobs can be reset.
+        host.reset_parameters(PID)
+        return "reset the knobs (no default preset)"
     if c == "presets":
-        return "\n".join(sorted(f[:-6] for f in os.listdir(PRESET_DIR) if f.endswith(".carxs"))) or "(none)"
+        names = sorted(f[:-6] for f in os.listdir(PRESET_DIR) if f.endswith(".carxs"))
+        return "\n".join(n for n in names if n != DEFAULT_PRESET) or "(none)"
     if c == "quit":
         raise SystemExit
     return "unknown command"

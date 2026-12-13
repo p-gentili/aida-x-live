@@ -16,9 +16,13 @@ losing a preset by accident.
      "Save as copy…" asks for a new name (prefilled `<name>-2`, the first free
      number).
    - nothing selected → ask for a name and save as a new preset.
-3. **Clear**: reset the amp to the state it had right after the daemon started
-   (default knobs, default model/cab) and set the dropdown to
-   "— choose a preset —".
+3. **Clear**: recall the preset named `default` (the user's clean slate, hidden
+   from the list) and set the dropdown to "— choose a preset —". Without a
+   `default` preset, reset only the knobs to their defaults.
+   *(Changed during implementation: the original plan, restoring a snapshot of
+   the startup state, can't work. AIDA-X's startup model and cab are compiled
+   in, so the snapshot stores `default` and restoring it fails. The user chose
+   the `default` preset.)*
 
 ## Non-goals
 
@@ -54,22 +58,12 @@ losing a preset by accident.
 | `save -f NAME` | Save, overwriting if it exists. Keeps any existing `.guitar.json`. |
 | `save NEW --from NAME` | Like `save NEW`, and also copies `NAME.guitar.json` to `NEW.guitar.json` if it exists. |
 | `delete NAME` | Remove `NAME.carxs` and `NAME.guitar.json`. `error:` if the preset doesn't exist. The current sound is untouched. |
-| `reset` | Load the startup snapshot (below). |
+| `reset` | Recall preset `default` (reply `reset to the default preset`); if it doesn't exist, `reset_parameters` (reply `reset the knobs (no default preset)`). `presets` leaves `default` out. |
 
 Names with `/` stay paths, as today. Since names can contain spaces, flags go
 before or after the name in a fixed position (`save -f NAME`,
 `save NEW --from NAME`); the builder picks a parse that keeps names with
 spaces working.
-
-**Startup snapshot:** right after `add_plugin` and before `--preset`, `--model`
-or `--cab` are applied, `save_plugin_state` to `~/.local/state/aida-x/default.carxs`
-(rewritten on every start, outside `presets/` so it isn't listed). `reset` loads
-it with `load_plugin_state`.
-*Risk to verify first:* the snapshot's model/cab values are empty or `default`.
-Loading that may not unload a model AIDA-X already has loaded. If it doesn't,
-the fallback is to resolve AIDA-X's bundled default model/cab files and write
-those paths into the snapshot. Check by ear, and by the IR frame count in the
-log (see README).
 
 `aida-x-ctl` is a plain pass-through, so it needs no change. The docstring and
 README command list are updated.

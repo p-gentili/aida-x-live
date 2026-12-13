@@ -87,7 +87,8 @@ aida-x-ctl save -f r-u-mine     # overwrite (plain save refuses: "error: exists"
 aida-x-ctl save r-u-mine-2 --from r-u-mine   # new preset, copying the guitar settings
 aida-x-ctl delete r-u-mine-2    # remove the preset and its guitar settings
 aida-x-ctl recall r-u-mine
-aida-x-ctl presets
+aida-x-ctl presets              # every preset except "default"
+aida-x-ctl reset                # recall "default"; without it, reset only the knobs
 aida-x-ctl quit
 ```
 
@@ -110,6 +111,11 @@ daemon notices within half a second and detaches it itself, so the sound keeps
 going either way.
 
 Presets are Carla plugin-state files (`.carxs`) in `~/.local/state/aida-x/presets/`.
+The preset named `default` is your clean slate: `reset` (and the window's
+Clear button) recalls it, and it's left out of the preset list. Change it with
+`aida-x-ctl save -f default`. Without one, `reset` only puts the knobs back to
+their defaults, because AIDA-X's startup model and cab are built into the
+plugin and can't be restored from a file.
 They store absolute paths to the model and IR files. A name containing `/` is
 treated as a path.
 
