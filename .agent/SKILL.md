@@ -98,8 +98,12 @@ daemon without asking first.
    - `MeterIn` / `MeterOut` are latched and useless for verification.
 
 6. **Save** with `aida-x-ctl save <song-slug>` (lowercase, hyphens), then
-   `aida-x-ctl presets`. Don't overwrite an existing preset for a different
-   song; the user may want to keep it. Check that the model and cab paths in
+   `aida-x-ctl presets`. `save` refuses an existing name (`error: exists`).
+   Re-save the *same* song's preset with `aida-x-ctl save -f <song-slug>`
+   (this keeps its guitar settings). Never use `-f` on a preset for a different
+   song; the user may want to keep it. Don't use the name `default`: that's
+   the user's clean slate, which `aida-x-ctl reset` and the window's Clear
+   button load. Check that the model and cab paths in
    the file are absolute:
    `grep -A1 -E '#(json|cabinet)</Key>' ~/.local/state/aida-x/presets/<slug>.carxs`.
    Carla saves bare file names that only resolve through its temporary symlink
@@ -138,7 +142,7 @@ Translate plain words into small steps (1–2 dB), one or two knobs at a time:
 | doesn't cut | `MID` +1…+2, `MFREQ` toward 800–1200 |
 | louder / quieter | `MASTER` ±2…3 (range ±15) |
 
-After a tweak the user likes, `save` the preset again.
+After a tweak the user likes, save the preset again with `aida-x-ctl save -f <song-slug>`.
 
 ## Don'ts (learned the hard way)
 
