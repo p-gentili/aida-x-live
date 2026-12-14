@@ -14,9 +14,17 @@ Commands (one per line, reply ends with a line "."):
   unembed              take the UI out of the embedding window again
   custom               dump plugin custom data (model / cab paths live here)
   load json|cabinet P  load an amp model (.json) or cab IR (.wav)
-  save NAME            save model, cab and knobs as a preset
+  save NAME            save model, cab and knobs as a preset; "error: exists"
+                       if it already exists
+  save -f NAME         save, overwriting an existing preset (keeps its
+                       guitar settings)
+  save [-f] NEW --from SRC
+                       save, and copy SRC's guitar settings to NEW
+  delete NAME          remove a preset and its guitar settings
   recall NAME          load a preset
-  presets              list presets
+  reset                recall the preset named "default" (your clean slate);
+                       without one, only put the knobs back to their defaults
+  presets              list presets (except "default")
   quit                 stop
 Client:  aida-x-ctl set BASS 3
 Startup flags: --headless, --no-ui, --preset NAME, --model FILE, --cab FILE
@@ -26,7 +34,7 @@ path entries, load it back). Carla only hands paths to AIDA-X through its state
 restore; set_custom_data() with either atom#Path or Carla's own path type is
 stored or dropped without the plugin ever seeing it.
 """
-import os, sys, re, glob, socket, select, signal, tempfile, time
+import os, sys, re, glob, shutil, socket, select, signal, tempfile, time
 import ctypes
 from xml.sax.saxutils import escape
 
@@ -41,6 +49,7 @@ PID = 0
 PATCH_PREFIX = URI + "#"
 STATE_DIR = os.path.dirname(SOCK)
 PRESET_DIR = os.path.join(STATE_DIR, "presets")
+DEFAULT_PRESET = "default"  # what "reset" recalls; hidden from "presets"
 os.makedirs(PRESET_DIR, exist_ok=True)
 os.chdir(STATE_DIR)  # Carla writes a "<client>.tmp" dir of path symlinks into the CWD
 
@@ -149,6 +158,56 @@ def preset_path(name):
     return os.path.join(PRESET_DIR, name if name.endswith(".carxs") else name + ".carxs")
 
 
+def guitar_path(name):
+    return os.path.join(PRESET_DIR, name + ".guitar.json")
+
+
+def save(rest):
+    """rest: "[-f] NAME [--from SRC]". Names may contain spaces."""
+    force = rest.startswith("-f ")
+    if force:
+        rest = rest[3:]
+    src = None
+    if " --from " in rest:
+        rest, src = rest.rsplit(" --from ", 1)
+        src = src.strip()
+    name = rest.strip()
+    if name.startswith("-"):  # "save -f -f x" or a typo'd flag: never a name
+        return "error: a preset name can't start with -"
+    path = preset_path(name)
+    if os.path.exists(path) and not force:
+        return "error: exists"
+    # Write next to the target and swap it in only once it's complete, so a
+    # failed save never leaves a broken file in place of a good preset.
+    fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=os.path.dirname(path))
+    os.close(fd)
+    try:
+        if not host.save_plugin_state(PID, tmp):
+            return "error: " + host.get_last_error()
+        absolutize_state(tmp)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    if src and os.path.isfile(guitar_path(src)):
+        shutil.copyfile(guitar_path(src), path[:-len(".carxs")] + ".guitar.json")
+    return f"saved {path}"
+
+
+def delete(name):
+    if "/" in name:
+        return "error: not a preset name"
+    path = preset_path(name)
+    if not os.path.isfile(path):
+        return f"error: no preset {name}"
+    os.unlink(path)
+    try:
+        os.unlink(guitar_path(name))
+    except FileNotFoundError:
+        pass
+    return f"deleted {name}"
+
+
 def recall(name):
     path = preset_path(name)
     if not os.path.isfile(path):
@@ -249,16 +308,24 @@ def handle(line):
         load_paths({a[1]: path})
         return f"{a[1]} = {path}"
     if c == "save":
-        path = preset_path(line.split(None, 1)[1])
-        if not host.save_plugin_state(PID, path):
-            return "error: " + host.get_last_error()
-        absolutize_state(path)
-        return f"saved {path}"
+        return save(line.split(None, 1)[1])
+    if c == "delete":
+        return delete(line.split(None, 1)[1].strip())
     if c == "recall":
         recall(line.split(None, 1)[1])
         return "ok"
+    if c == "reset":
+        if os.path.isfile(preset_path(DEFAULT_PRESET)):
+            recall(DEFAULT_PRESET)
+            return "reset to the default preset"
+        # AIDA-X's startup model/cab are built in, so there's no file to
+        # restore them from (a saved state stores "default" and restoring it
+        # fails). Without a "default" preset, only the knobs can be reset.
+        host.reset_parameters(PID)
+        return "reset the knobs (no default preset)"
     if c == "presets":
-        return "\n".join(sorted(f[:-6] for f in os.listdir(PRESET_DIR) if f.endswith(".carxs"))) or "(none)"
+        names = sorted(f[:-6] for f in os.listdir(PRESET_DIR) if f.endswith(".carxs"))
+        return "\n".join(n for n in names if n != DEFAULT_PRESET) or "(none)"
     if c == "quit":
         raise SystemExit
     return "unknown command"

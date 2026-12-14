@@ -83,14 +83,22 @@ aida-x-ctl custom               # plugin custom data (model / cab state)
 aida-x-ctl load json    "$AIDA_MODELS/AMP Orange Dirty.json"        # amp model
 aida-x-ctl load cabinet "$AIDA_MODELS/cabs/UK V30 4x12 SM57.wav"    # cab IR
 aida-x-ctl save r-u-mine        # model + cab + all knobs -> preset
+aida-x-ctl save -f r-u-mine     # overwrite (plain save refuses: "error: exists")
+aida-x-ctl save r-u-mine-2 --from r-u-mine   # new preset, copying the guitar settings
+aida-x-ctl delete r-u-mine-2    # remove the preset and its guitar settings
 aida-x-ctl recall r-u-mine
-aida-x-ctl presets
+aida-x-ctl presets              # every preset except "default"
+aida-x-ctl reset                # recall "default"; without it, reset only the knobs
 aida-x-ctl quit
 ```
 
 The window `aida-x-live` opens is `aida-x-presets` (also "AIDA-X Presets" in
 the app grid). It's a small GTK 3 window with a dropdown of presets; choosing one
-recalls it. The refresh button picks up newly saved presets (and attaches the
+recalls it. Next to the dropdown are Save, Delete and Clear. Save stores the
+current sound: with a preset selected it asks whether to overwrite it or save a
+copy under a new name (the copy keeps the guitar settings). Delete asks before
+removing the selected preset. Clear resets the amp to your `default` preset and
+deselects. The refresh button picks up newly saved presets (and attaches the
 plugin UI if the daemon started after the window). Under the dropdown it shows
 the settings to use on the guitar (pickup, volume, tone and a tip). AIDA-X's
 own UI sits above all that. The guitar settings come from `<preset>.guitar.json` next
@@ -107,6 +115,11 @@ daemon notices within half a second and detaches it itself, so the sound keeps
 going either way.
 
 Presets are Carla plugin-state files (`.carxs`) in `~/.local/state/aida-x/presets/`.
+The preset named `default` is your clean slate: `reset` (and the window's
+Clear button) recalls it, and it's left out of the preset list. Change it with
+`aida-x-ctl save -f default`. Without one, `reset` only puts the knobs back to
+their defaults, because AIDA-X's startup model and cab are built into the
+plugin and can't be restored from a file.
 They store absolute paths to the model and IR files. A name containing `/` is
 treated as a path.
 
